@@ -45,8 +45,8 @@ cd ~/libra-serve
 离线镜像 archive 先核对 checksum，再加载：
 
 ```bash
-sha256sum -c libra-serve-20260905-images.tar.gz.sha256
-docker load < libra-serve-20260905-images.tar.gz
+sha256sum -c libra-serve-20260907-images.tar.gz.sha256
+docker load < libra-serve-20260907-images.tar.gz
 ```
 
 使用私有 registry 时，先完成 `docker login`。镜像拉取在创建 Compose 配置后执行。
@@ -91,8 +91,8 @@ LIBRA_AUTH_MODE=open   # 受保护端点不要求 Bearer
 
 ```bash
 cat > .env <<'EOF'
-LIBRA_SERVE_IMAGE=ghcr.io/greenbitai/libra-serve:20260905
-LIBRA_UI_IMAGE=ghcr.io/greenbitai/libra-ui:20260905
+LIBRA_SERVE_IMAGE=ghcr.io/greenbitai/libra-serve:20260907
+LIBRA_UI_IMAGE=ghcr.io/greenbitai/libra-ui:20260907
 
 LIBRA_DEPLOYMENT_ID=REPLACE_WITH_DEPLOYMENT_ID
 
