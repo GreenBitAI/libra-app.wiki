@@ -11,11 +11,10 @@
 
 | 交付物 | 说明 |
 |---|---|
-| Serve 镜像 | 离线 archive 或私有 registry 引用 |
-| UI 镜像 | 离线 archive 或私有 registry 引用 |
+| Serve 镜像 | 公开镜像 `ghcr.io/greenbitai/libra-serve:20260907` |
+| UI 镜像 | 公开镜像 `ghcr.io/greenbitai/libra-ui:20260907` |
 | `license.lic` | 按本部署实例签发的离线 License |
 | `deployment_id` | 部署身份，必须写入 `LIBRA_DEPLOYMENT_ID` |
-| 镜像 checksum | 离线交付时用于完整性校验 |
 | Release notes / 支持入口 | 包含版本、回滚窗口和支持联系方式 |
 
 镜像必须使用固定版本或 digest，不要使用 `latest`。Default tenant token 由客户在安装
@@ -42,14 +41,12 @@ mkdir -p ~/libra-serve/license ~/libra-serve/secrets
 cd ~/libra-serve
 ```
 
-离线镜像 archive 先核对 checksum，再加载：
+镜像为公开镜像，直接拉取固定版本（无需 `docker login`）：
 
 ```bash
-sha256sum -c libra-serve-20260907-images.tar.gz.sha256
-docker load < libra-serve-20260907-images.tar.gz
+docker pull ghcr.io/greenbitai/libra-serve:20260907
+docker pull ghcr.io/greenbitai/libra-ui:20260907
 ```
-
-使用私有 registry 时，先完成 `docker login`。镜像拉取在创建 Compose 配置后执行。
 
 安装 License：
 
@@ -398,7 +395,7 @@ docker compose up -d
 curl -fsS http://127.0.0.1:18080/v1/status | jq
 ```
 
-离线环境改为加载新 archive 后更新 `.env` 中的镜像引用。
+镜像托管在 ghcr.io 公开仓库；新版本发布后更新 `.env` 中的镜像 tag 即可。
 
 ## 11. 备份与恢复
 
