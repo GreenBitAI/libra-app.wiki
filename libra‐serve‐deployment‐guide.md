@@ -68,6 +68,9 @@ sudo chmod 0400 secrets/tenant-token
 
 Token 不进入 Git、邮件、IM、工单、日志或容器命令行。
 
+> 权限说明：token 文件属主固定为容器用户 `10001`、`0400`，容器进程可直接读取；
+> 运维侧（普通用户）读取需经 `sudo cat`（后续验收/续期命令已按此编写）。
+
 ### 认证模式（`LIBRA_AUTH_MODE`）
 
 默认 `auto`：配置了 default tenant token 时受保护端点要求 `Bearer <token>`；
@@ -96,6 +99,12 @@ LIBRA_UI_IMAGE=ghcr.io/greenbitai/libra-ui:20260907
 
 LIBRA_DEPLOYMENT_ID=REPLACE_WITH_DEPLOYMENT_ID
 
+# 端口绑定：默认仅 loopback（本机 + 前置反向代理）。
+# UI 需经受信内网/远程办公网络直连时改为 0.0.0.0:8080（受信边界，勿直连公网）；
+# serve API 端口保持 loopback，外部访问统一走 UI 同源代理。
+# ⚠️ 0.0.0.0 只用于测试/演示期临时放开；任何可达该端口的客户端都能访问 UI 与
+# 其代理的 API，正式上线前必须恢复 loopback 并交由 Nginx/Caddy/企业网关收敛
+# （见第 8 章），或依赖网络层 ACL 严格缩围。
 LIBRA_SERVE_HTTP_PORT=127.0.0.1:18080
 LIBRA_UI_HTTP_PORT=127.0.0.1:8080
 
@@ -151,14 +160,25 @@ services:
       - ./secrets/tenant-token:/run/secrets/tenant_token:ro
     ports:
       - "${LIBRA_UI_HTTP_PORT}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
     restart: unless-stopped
 
 volumes:
   libra-state:
     name: libra-serve-state
+    external: true
   libra-workspaces:
     name: libra-serve-workspaces
+    external: true
 ```
+
+> 卷由 4.3 显式预创建并设置属主，模板以 `external: true` 引用（避免 Compose 尝试
+> 自建同名卷与初始化流程冲突）；**必须先完成 4.3 再首次 `docker compose up`**。
 
 UI 通过同源 Nginx 代理访问 Serve。`auto` 模式下代理层可注入 tenant token（浏览器
 不获得 token）；`open` 模式无需任何 token。`serve` 的 loopback 端口用于 API 验收和
@@ -176,7 +196,8 @@ docker run --rm -v libra-serve-state:/data alpine chown 10001:10001 /data
 docker run --rm -v libra-serve-workspaces:/data alpine chown 10001:10001 /data
 ```
 
-只有首次初始化空数据卷时执行；不要对已有数据卷重复执行递归 chown。
+只有首次初始化空数据卷时执行；不要对已有数据卷重复执行递归 chown。此步骤必须先于
+首次 `docker compose up`（模板卷声明为 `external: true`，未创建会导致启动失败）。
 
 ## 5. 启动
 
@@ -197,11 +218,14 @@ docker compose logs -f --tail=100 serve
 
 以下为默认 `auto` + token 部署的验收；`open` 部署跳过「认证负向」一节。
 
+以下命令使用 `jq` 格式化输出（未安装时可 `apt install jq`，或用
+`python3 -m json.tool` 替代管道）：
+
 ```bash
 curl -fsS http://127.0.0.1:18080/v1/status | jq
 curl -fsS http://127.0.0.1:18080/v1/version | jq
 
-TOKEN="$(cat ~/libra-serve/secrets/tenant-token)"
+TOKEN="$(sudo cat ~/libra-serve/secrets/tenant-token)"
 
 curl -fsS \
   -H "Authorization: Bearer ${TOKEN}" \
@@ -233,7 +257,8 @@ curl -sS -o /dev/null -w 'wrong token: %{http_code}\n' \
 
 ### 6.2 UI 与首个对话
 
-打开 `http://127.0.0.1:8080`：
+打开 `http://127.0.0.1:8080`（本机）；若按 4.1 把 UI 端口改为 `0.0.0.0` 供受信内网/
+远程访问，则从对端设备用该主机对应地址访问（如 `http://<host-ip>:8080`）：
 
 1. UI 是远程（Serve）形态，**不要求任何账号登录**；`auto` 部署的访问令牌由同源
    代理注入，`open` 部署无令牌要求。
@@ -259,7 +284,7 @@ curl -sS -X POST -H 'Content-Type: application/json' -d '{}' \
 ```bash
 SID=REPLACE_WITH_SESSION_ID
 AID=REPLACE_WITH_ARTIFACT_ID
-TOKEN="$(cat ~/libra-serve/secrets/tenant-token)"
+TOKEN="$(sudo cat ~/libra-serve/secrets/tenant-token)"
 
 curl -fsS \
   -H "Authorization: Bearer ${TOKEN}" \
@@ -285,7 +310,7 @@ checksum 也必须一致。
 
 运行日志通过 `docker compose logs serve` 查看；需要协助排查时，提供该输出即可
 （含时间、级别、模块与 `session` 上下文，不包含 API key 或消息正文）。License、
-模型或会话异常时可先参考第 11 章常见问题表自助处理。
+模型或会话异常时可先参考第 12 章常见问题表自助处理。
 
 ## 8. 企业访问入口
 
@@ -343,7 +368,7 @@ cd ~/libra-serve
 install -m 0444 new-license.lic license/license.lic
 docker compose up -d --force-recreate serve
 
-TOKEN="$(cat secrets/tenant-token)"
+TOKEN="$(sudo cat secrets/tenant-token)"
 curl -fsS http://127.0.0.1:18080/v1/status | jq
 curl -fsS \
   -H "Authorization: Bearer ${TOKEN}" \
@@ -366,8 +391,8 @@ curl -fsS \
 
 ```bash
 cd ~/libra-serve
+# 升级前先按第 11 章执行一致性备份（.env/license/token/数据卷）
 docker compose down
-./backup.sh pre-upgrade
 $EDITOR .env
 docker compose up -d
 curl -fsS http://127.0.0.1:18080/v1/status | jq
@@ -452,4 +477,3 @@ docker compose down
 ```bash
 docker volume rm libra-serve-state libra-serve-workspaces
 ```
-
